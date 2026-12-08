@@ -73,9 +73,13 @@ class FUpd (PROP : Type _) where
 export FUpd (fupd)
 
 attribute [inherit_doc FUpd] FUpd.fupd
-syntax "|={" term "," term "}=> " term : term
+syntax "|={" term "," term "}=> " term:26 : term
+syntax:26 "|={" term "," term "}=> " term:26 " -∗ " term:25 : term
+syntax:26 "|={" term "," term "}=> " term:26 " → " term:25 : term
 syntax:25 term:26 " ={" term "," term "}=∗ " term:25 : term
-syntax "|={" term "}=> " term : term
+syntax "|={" term "}=> " term:26 : term
+syntax:26 "|={" term "}=> " term:26 " -∗ " term:25 : term
+syntax:26 "|={" term "}=> " term:26 " → " term:25 : term
 syntax:25 term:26 " ={" term "}=∗ " term:25 : term
 
 macro_rules
@@ -89,16 +93,41 @@ macro_rules
       ``(BIBase.wand iprop($P) ($(wrapIpropSpan tk1 tk2 ``FUpd.fupd) $E1 $E1 iprop($Q)))
   | `($P ={%$tk $E1,$E2}=∗ $Q)        => ``(⊢ $P ={%$tk $E1,$E2}=∗ $Q)
   | `($P ={%$tk $E1}=∗ $Q)            => ``(⊢ $P ={%$tk $E1}=∗ $Q)
+  | `(iprop(|={%$tk1 $E1,$E2 }=>%$tk2 $P -∗ $Q)) => do
+      ``($(wrapIpropSpan tk1 tk2 ``FUpd.fupd) $E1 $E2 iprop($P -∗ $Q))
+  | `(iprop(|={%$tk1 $E1,$E2 }=>%$tk2 $P → $Q)) => do
+      ``($(wrapIpropSpan tk1 tk2 ``FUpd.fupd) $E1 $E2 iprop($P → $Q))
+  | `(iprop(|={%$tk1 $E1}=>%$tk2 $P -∗ $Q)) => do
+      ``($(wrapIpropSpan tk1 tk2 ``FUpd.fupd) $E1 $E1 iprop($P -∗ $Q))
+  | `(iprop(|={%$tk1 $E1}=>%$tk2 $P → $Q)) => do
+      ``($(wrapIpropSpan tk1 tk2 ``FUpd.fupd) $E1 $E1 iprop($P → $Q))
 
 delab_rule FUpd.fupd
   | `($_ $E1 $E2 $P) => do
-      let P ← unpackIprop P
-      if E1 == E2 then ``(iprop(|={$E1}=> $P))
-      else ``(iprop(|={$E1,$E2}=> $P))
+      match ← unpackIprop P with
+      | `($Q -∗ $R) =>
+        if E1 == E2 then ``(iprop(|={$E1}=> $Q -∗ $R))
+        else ``(iprop(|={$E1,$E2}=> $Q -∗ $R))
+      | `($Q → $R) =>
+        if E1 == E2 then ``(iprop(|={$E1}=> $Q → $R))
+        else ``(iprop(|={$E1,$E2}=> $Q → $R))
+      | P =>
+        if E1 == E2 then ``(iprop(|={$E1}=> $P))
+        else ``(iprop(|={$E1,$E2}=> $P))
 
 delab_rule BIBase.wand
   | `($_ $P iprop(|={$E₁,$E₂}=> $Q)) => do `(iprop($(← unpackIprop P) ={$E₁,$E₂}=∗ $Q))
   | `($_ $P iprop(|={$E₁}=> $Q)) => do `(iprop($(← unpackIprop P) ={$E₁}=∗ $Q))
+delab_rule BIBase.wand
+  | `($_ iprop(|={$E₁,$E₂}=> $P) $Q) => do
+      ``(iprop((|={$E₁,$E₂}=> $(← unpackIprop P)) -∗ $(← unpackIprop Q)))
+  | `($_ iprop(|={$E₁}=> $P) $Q) => do
+      ``(iprop((|={$E₁}=> $(← unpackIprop P)) -∗ $(← unpackIprop Q)))
+delab_rule BIBase.imp
+  | `($_ iprop(|={$E₁,$E₂}=> $P) $Q) => do
+      ``(iprop((|={$E₁,$E₂}=> $(← unpackIprop P)) → $(← unpackIprop Q)))
+  | `($_ iprop(|={$E₁}=> $P) $Q) => do
+      ``(iprop((|={$E₁}=> $(← unpackIprop P)) → $(← unpackIprop Q)))
 
 syntax "|={" term "}[" term "]▷=> " term : term
 syntax:25 term:26 " ={" term "}[" term "]▷=∗ " term:25 : term
@@ -971,5 +1000,82 @@ theorem step_fupd_plain_forall [BIAffine PROP] {Eo Ei : CoPset} {Φ : α → PRO
       _ ⊢ |={Eo}[Ei]▷=> ∀ a, Φ a     := mono <| later_mono fupd_except0
 
 end StepFUpdPlainlyLaws
+section
+
+/-- info: |={E}=> P ⊢ Q : Prop -/
+#guard_msgs in
+variable [BI PROP] [FUpd PROP] (E : CoPset) (P Q : PROP) in
+#check |={E}=> P ⊢ Q
+
+/-- info: ⊢ |={E}=> P → Q : Prop -/
+#guard_msgs in
+variable [BI PROP] [FUpd PROP] (E : CoPset) (P Q : PROP) in
+#check ⊢ |={E}=> (P → Q)
+
+/-- info: ⊢ |={E}=> P -∗ Q : Prop -/
+#guard_msgs in
+variable [BI PROP] [FUpd PROP] (E : CoPset) (P Q : PROP) in
+#check ⊢ |={E}=> (P -∗ Q)
+
+/-- info: ⊢ |==> P ∗ Q : Prop -/
+#guard_msgs in
+variable [BI PROP] [BUpd PROP] (E : CoPset) (P Q : PROP) in
+#check ⊢ |==> (P ∗ Q)
+
+variable [BI PROP] (P Q R : PROP) in
+#check P ⊢ Q → R
+
+variable [BI PROP] (P Q R : PROP) in
+#check P ⊢ Q -∗ R
+
+variable [BI PROP] [FUpd PROP] (E : CoPset) (P Q : PROP) in
+#check ⊢ |={E}=> P -∗ Q
+
+end
+
+section
+variable [BI PROP] (φ : Prop) (P Q R : PROP)
+
+/-- info: φ → P ⊢ Q : Prop -/
+#guard_msgs in
+#check φ → P ⊢ Q
+
+/--
+error: Application type mismatch: The argument
+  φ
+has type
+  Prop
+but is expected to have type
+  PROP
+in the application
+  iprop(Q → φ)
+---
+info: P ⊢ Q → sorry : Prop
+-/
+#guard_msgs in
+#check P ⊢ Q → φ
+
+/-- info: (P ⊢ Q) → φ : Prop -/
+#guard_msgs in
+#check (P ⊢ Q) → φ
+
+/-- info: P ⊢ Q → R : Prop -/
+#guard_msgs in
+#check P ⊢ Q → R
+
+/-- info: (P → Q) ⊢ R : Prop -/
+#guard_msgs in
+#check (P → Q) ⊢ R
+
+/--
+error:
+type expected, got
+  (P : PROP)
+-/
+#guard_msgs in
+#check P → Q ⊢ R
+
+end
+
 
 end Iris
