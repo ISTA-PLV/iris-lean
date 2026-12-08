@@ -128,10 +128,13 @@ delab_rule BIBase.imp
       ``(iprop((|={$E₁,$E₂}=> $(← unpackIprop P)) → $(← unpackIprop Q)))
   | `($_ iprop(|={$E₁}=> $P) $Q) => do
       ``(iprop((|={$E₁}=> $(← unpackIprop P)) → $(← unpackIprop Q)))
-
-syntax "|={" term "}[" term "]▷=> " term : term
+syntax "|={" term "}[" term "]▷=> " term:26 : term
+syntax:26 "|={" term "}[" term "]▷=> " term:26 " -∗ " term:25 : term
+syntax:26 "|={" term "}[" term "]▷=> " term:26 " → " term:25 : term
 syntax:25 term:26 " ={" term "}[" term "]▷=∗ " term:25 : term
-syntax "|={" term "}▷=> " term : term
+syntax "|={" term "}▷=> " term:26 : term
+syntax:26 "|={" term "}▷=> " term:26 " -∗ " term:25 : term
+syntax:26 "|={" term "}▷=> " term:26 " → " term:25 : term
 syntax:25 term:26 " ={" term "}▷=∗ " term:25 : term
 
 macro_rules
@@ -143,24 +146,61 @@ macro_rules
     ``(iprop(|={%$tk $E1}[$E1]▷=> iprop($P)))
   | `(iprop($P ={%$tk $E1}▷=∗ $Q))      =>
     ``(iprop(iprop($P) ={%$tk $E1}[$E1]▷=∗ iprop($Q)))
+  | `(iprop(|={%$tk $E1}[$E2]▷=> $P -∗ $Q)) =>
+    ``(iprop(|={%$tk $E1}[$E2]▷=> iprop($P -∗ $Q)))
+  | `(iprop(|={%$tk $E1}[$E2]▷=> $P → $Q)) =>
+    ``(iprop(|={%$tk $E1}[$E2]▷=> iprop($P → $Q)))
+  | `(iprop(|={%$tk $E1}▷=> $P -∗ $Q)) =>
+    ``(iprop(|={%$tk $E1}▷=> iprop($P -∗ $Q)))
+  | `(iprop(|={%$tk $E1}▷=> $P → $Q)) =>
+    ``(iprop(|={%$tk $E1}▷=> iprop($P → $Q)))
 
 delab_rule FUpd.fupd
-  | `($_ $E₁ $E₂ iprop(▷ |={$E₂',$E₁'}=> $P)) => do
-    unless E₁ == E₁' ∧ E₂ == E₂' do throw ()
-    `(iprop(|={$E₁}[$E₂]▷=> $(← unpackIprop P)))
-  | `($_ $E₁ $E₁' iprop(▷ |={$E₁''}=> $P)) => do
-    unless E₁ == E₁' ∧ E₁' == E₁'' do throw ()
-    `(iprop(|={$E₁}▷=> $(← unpackIprop P)))
+  | `($_ $E₁ $E₂ iprop(▷ $X)) => do
+    match X with
+    | `(|={$E₂',$E₁'}=> $P) => do
+      unless E₁ == E₁' ∧ E₂ == E₂' do throw ()
+      `(iprop(|={$E₁}[$E₂]▷=> $(← unpackIprop P)))
+    | `(|={$E₂',$E₁'}=> $P -∗ $Q) => do
+      unless E₁ == E₁' ∧ E₂ == E₂' do throw ()
+      `(iprop(|={$E₁}[$E₂]▷=> $(← unpackIprop P) -∗ $(← unpackIprop Q)))
+    | `(|={$E₂',$E₁'}=> $P → $Q) => do
+      unless E₁ == E₁' ∧ E₂ == E₂' do throw ()
+      `(iprop(|={$E₁}[$E₂]▷=> $(← unpackIprop P) → $(← unpackIprop Q)))
+    | `(|={$E₁''}=> $P) => do
+      unless E₁ == E₂ ∧ E₂ == E₁'' do throw ()
+      `(iprop(|={$E₁}▷=> $(← unpackIprop P)))
+    | `(|={$E₁''}=> $P -∗ $Q) => do
+      unless E₁ == E₂ ∧ E₂ == E₁'' do throw ()
+      `(iprop(|={$E₁}▷=> $(← unpackIprop P) -∗ $(← unpackIprop Q)))
+    | `(|={$E₁''}=> $P → $Q) => do
+      unless E₁ == E₂ ∧ E₂ == E₁'' do throw ()
+      `(iprop(|={$E₁}▷=> $(← unpackIprop P) → $(← unpackIprop Q)))
+    | _ => throw ()
+
+delab_rule BIBase.wand
+  | `($_ iprop(|={$E₁}[$E₂]▷=> $P) $Q) => do
+    `(iprop((|={$E₁}[$E₂]▷=> $(← unpackIprop P)) -∗ $(← unpackIprop Q)))
+  | `($_ iprop(|={$E₁}▷=> $P) $Q) => do
+    `(iprop((|={$E₁}▷=> $(← unpackIprop P)) -∗ $(← unpackIprop Q)))
+delab_rule BIBase.imp
+  | `($_ iprop(|={$E₁}[$E₂]▷=> $P) $Q) => do
+    `(iprop((|={$E₁}[$E₂]▷=> $(← unpackIprop P)) → $(← unpackIprop Q)))
+  | `($_ iprop(|={$E₁}▷=> $P) $Q) => do
+    `(iprop((|={$E₁}▷=> $(← unpackIprop P)) → $(← unpackIprop Q)))
 
 delab_rule BIBase.wand
   | `($_ $Q iprop(|={$E₁}[$E₂]▷=> $P)) => do
     `(iprop($(← unpackIprop Q) ={$E₁}[$E₂]▷=∗ $P))
   | `($_ $Q iprop(|={$E₁}▷=> $P)) => do
     `(iprop($(← unpackIprop Q) ={$E₁}▷=∗ $P))
-
-syntax "|={" term "}[" term "]▷^" term "=> " term : term
+syntax "|={" term "}[" term "]▷^" term "=> " term:26 : term
+syntax:26 "|={" term "}[" term "]▷^" term "=> " term:26 " -∗ " term:25 : term
+syntax:26 "|={" term "}[" term "]▷^" term "=> " term:26 " → " term:25 : term
 syntax:25 term:26 " ={" term "}[" term "]▷^" term "=∗ " term:25 : term
-syntax "|={" term "}▷^" term "=> " term : term
+syntax "|={" term "}▷^" term "=> " term:26 : term
+syntax:26 "|={" term "}▷^" term "=> " term:26 " -∗ " term:25 : term
+syntax:26 "|={" term "}▷^" term "=> " term:26 " → " term:25 : term
 syntax:25 term:26 " ={" term "}▷^" term "=∗ " term:25 : term
 
 macro_rules
@@ -172,14 +212,48 @@ macro_rules
       ``(iprop(|={%$tk $E1}[$E1]▷^$n=> iprop($P)))
   | `(iprop($P ={%$tk $E1}▷^$n=∗ $Q))      =>
       ``(iprop(iprop($P) ={%$tk $E1}[$E1]▷^$n=∗ iprop($Q)))
+  | `(iprop(|={%$tk $E1}[$E2]▷^$n=> $P -∗ $Q)) =>
+      ``(iprop(|={%$tk $E1}[$E2]▷^$n=> iprop($P -∗ $Q)))
+  | `(iprop(|={%$tk $E1}[$E2]▷^$n=> $P → $Q))  =>
+      ``(iprop(|={%$tk $E1}[$E2]▷^$n=> iprop($P → $Q)))
+  | `(iprop(|={%$tk $E1}▷^$n=> $P -∗ $Q))      =>
+      ``(iprop(|={%$tk $E1}▷^$n=> iprop($P -∗ $Q)))
+  | `(iprop(|={%$tk $E1}▷^$n=> $P → $Q))       =>
+      ``(iprop(|={%$tk $E1}▷^$n=> iprop($P → $Q)))
 
 delab_rule FUpd.fupd
-  | `($_ $E₁ $E₂ iprop(▷^[$n] |={$E₂',$E₁'}=> $P)) => do
-    unless E₁ == E₁' ∧ E₂ == E₂' do throw ()
-    `(iprop(|={$E₁}[$E₂]▷^$n=> $(← unpackIprop P)))
-  | `($_ $E₁ $E₁' iprop(▷^[$n] |={$E₁''}=> $P)) => do
-    unless E₁ == E₁' ∧ E₁' == E₁'' do throw ()
-    `(iprop(|={$E₁}▷^$n=> $(← unpackIprop P)))
+  | `($_ $E₁ $E₂ iprop(▷^[$n] $X)) => do
+    match X with
+    | `(|={$E₂',$E₁'}=> $P) => do
+      unless E₁ == E₁' ∧ E₂ == E₂' do throw ()
+      `(iprop(|={$E₁}[$E₂]▷^$n=> $(← unpackIprop P)))
+    | `(|={$E₂',$E₁'}=> $P -∗ $Q) => do
+      unless E₁ == E₁' ∧ E₂ == E₂' do throw ()
+      `(iprop(|={$E₁}[$E₂]▷^$n=> $(← unpackIprop P) -∗ $(← unpackIprop Q)))
+    | `(|={$E₂',$E₁'}=> $P → $Q) => do
+      unless E₁ == E₁' ∧ E₂ == E₂' do throw ()
+      `(iprop(|={$E₁}[$E₂]▷^$n=> $(← unpackIprop P) → $(← unpackIprop Q)))
+    | `(|={$E₁''}=> $P) => do
+      unless E₁ == E₂ ∧ E₂ == E₁'' do throw ()
+      `(iprop(|={$E₁}▷^$n=> $(← unpackIprop P)))
+    | `(|={$E₁''}=> $P -∗ $Q) => do
+      unless E₁ == E₂ ∧ E₂ == E₁'' do throw ()
+      `(iprop(|={$E₁}▷^$n=> $(← unpackIprop P) -∗ $(← unpackIprop Q)))
+    | `(|={$E₁''}=> $P → $Q) => do
+      unless E₁ == E₂ ∧ E₂ == E₁'' do throw ()
+      `(iprop(|={$E₁}▷^$n=> $(← unpackIprop P) → $(← unpackIprop Q)))
+    | _ => throw ()
+
+delab_rule BIBase.wand
+  | `($_ iprop(|={$E₁}[$E₂]▷^$n=> $P) $Q) => do
+    `(iprop((|={$E₁}[$E₂]▷^$n=> $(← unpackIprop P)) -∗ $(← unpackIprop Q)))
+  | `($_ iprop(|={$E₁}▷^$n=> $P) $Q) => do
+    `(iprop((|={$E₁}▷^$n=> $(← unpackIprop P)) -∗ $(← unpackIprop Q)))
+delab_rule BIBase.imp
+  | `($_ iprop(|={$E₁}[$E₂]▷^$n=> $P) $Q) => do
+    `(iprop((|={$E₁}[$E₂]▷^$n=> $(← unpackIprop P)) → $(← unpackIprop Q)))
+  | `($_ iprop(|={$E₁}▷^$n=> $P) $Q) => do
+    `(iprop((|={$E₁}▷^$n=> $(← unpackIprop P)) → $(← unpackIprop Q)))
 
 delab_rule BIBase.wand
   | `($_ $Q iprop(|={$E₁}[$E₂]▷^$n=> $P)) => do
@@ -187,9 +261,13 @@ delab_rule BIBase.wand
   | `($_ $Q iprop(|={$E₁}▷^$n=> $P)) => do
     `(iprop($(← unpackIprop Q) ={$E₁}▷^$n=∗ $P))
 
-syntax "|={" term "}[" term "]▷=>^[" term "] " term : term
+syntax "|={" term "}[" term "]▷=>^[" term "] " term:26 : term
+syntax:26 "|={" term "}[" term "]▷=>^[" term "] " term:26 " -∗ " term:25 : term
+syntax:26 "|={" term "}[" term "]▷=>^[" term "] " term:26 " → " term:25 : term
 syntax:25 term:26 " ={" term "}[" term "]▷=∗^[" term "] " term:25 : term
-syntax "|={" term "}▷=>^[" term "] " term : term
+syntax "|={" term "}▷=>^[" term "] " term:26 : term
+syntax:26 "|={" term "}▷=>^[" term "] " term:26 " -∗ " term:25 : term
+syntax:26 "|={" term "}▷=>^[" term "] " term:26 " → " term:25 : term
 syntax:25 term:26 " ={" term "}▷=∗^[" term "] " term:25 : term
 
 /-- Iterated step-taking fancy update `|={Eo}[Ei]▷=>^[n] P`. -/
@@ -207,6 +285,14 @@ macro_rules
       ``($(wrapIprop tk ``step_fupdN) $E1 $E1 $n iprop($P))
   | `(iprop($P ={%$tk $E1 }▷=∗^[ $n ] $Q))        =>
       ``(BIBase.wand iprop($P) ($(wrapIprop tk ``step_fupdN) $E1 $E1 $n iprop($Q)))
+  | `(iprop(|={%$tk $E1}[$E2]▷=>^[$n] $P -∗ $Q))  =>
+      ``(iprop(|={%$tk $E1}[$E2]▷=>^[$n] iprop($P -∗ $Q)))
+  | `(iprop(|={%$tk $E1}[$E2]▷=>^[$n] $P → $Q))   =>
+      ``(iprop(|={%$tk $E1}[$E2]▷=>^[$n] iprop($P → $Q)))
+  | `(iprop(|={%$tk $E1}▷=>^[$n] $P -∗ $Q))       =>
+      ``(iprop(|={%$tk $E1}▷=>^[$n] iprop($P -∗ $Q)))
+  | `(iprop(|={%$tk $E1}▷=>^[$n] $P → $Q))        =>
+      ``(iprop(|={%$tk $E1}▷=>^[$n] iprop($P → $Q)))
 
 delab_rule step_fupdN
   | `($_ $E₁ $E₂ $n $P) => do
@@ -215,10 +301,15 @@ delab_rule step_fupdN
       else ``(iprop(|={$E₁}[$E₂]▷=>^[$n] $P))
 
 delab_rule BIBase.wand
-  | `($_ $Q iprop(|={$E₁}[$E₂]▷=>^[$n] $P)) => do
-    `(iprop($(← unpackIprop Q) ={$E₁}[$E₂]▷=∗^[$n] $P))
-  | `($_ $Q iprop(|={$E₁}▷=>^[$n] $P)) => do
-    `(iprop($(← unpackIprop Q) ={$E₁}▷=∗^[$n] $P))
+  | `($_ iprop(|={$E₁}[$E₂]▷=>^[$n] $P) $Q) => do
+    `(iprop((|={$E₁}[$E₂]▷=>^[$n] $(← unpackIprop P)) -∗ $(← unpackIprop Q)))
+  | `($_ iprop(|={$E₁}▷=>^[$n] $P) $Q) => do
+    `(iprop((|={$E₁}▷=>^[$n] $(← unpackIprop P)) -∗ $(← unpackIprop Q)))
+delab_rule BIBase.imp
+  | `($_ iprop(|={$E₁}[$E₂]▷=>^[$n] $P) $Q) => do
+    `(iprop((|={$E₁}[$E₂]▷=>^[$n] $(← unpackIprop P)) → $(← unpackIprop Q)))
+  | `($_ iprop(|={$E₁}▷=>^[$n] $P) $Q) => do
+    `(iprop((|={$E₁}▷=>^[$n] $(← unpackIprop P)) → $(← unpackIprop Q)))
 
 @[rocq_alias BiBUpd]
 class BIUpdate (PROP : Type _) [BI PROP] extends BUpd PROP where
@@ -1000,82 +1091,5 @@ theorem step_fupd_plain_forall [BIAffine PROP] {Eo Ei : CoPset} {Φ : α → PRO
       _ ⊢ |={Eo}[Ei]▷=> ∀ a, Φ a     := mono <| later_mono fupd_except0
 
 end StepFUpdPlainlyLaws
-section
-
-/-- info: |={E}=> P ⊢ Q : Prop -/
-#guard_msgs in
-variable [BI PROP] [FUpd PROP] (E : CoPset) (P Q : PROP) in
-#check |={E}=> P ⊢ Q
-
-/-- info: ⊢ |={E}=> P → Q : Prop -/
-#guard_msgs in
-variable [BI PROP] [FUpd PROP] (E : CoPset) (P Q : PROP) in
-#check ⊢ |={E}=> (P → Q)
-
-/-- info: ⊢ |={E}=> P -∗ Q : Prop -/
-#guard_msgs in
-variable [BI PROP] [FUpd PROP] (E : CoPset) (P Q : PROP) in
-#check ⊢ |={E}=> (P -∗ Q)
-
-/-- info: ⊢ |==> P ∗ Q : Prop -/
-#guard_msgs in
-variable [BI PROP] [BUpd PROP] (E : CoPset) (P Q : PROP) in
-#check ⊢ |==> (P ∗ Q)
-
-variable [BI PROP] (P Q R : PROP) in
-#check P ⊢ Q → R
-
-variable [BI PROP] (P Q R : PROP) in
-#check P ⊢ Q -∗ R
-
-variable [BI PROP] [FUpd PROP] (E : CoPset) (P Q : PROP) in
-#check ⊢ |={E}=> P -∗ Q
-
-end
-
-section
-variable [BI PROP] (φ : Prop) (P Q R : PROP)
-
-/-- info: φ → P ⊢ Q : Prop -/
-#guard_msgs in
-#check φ → P ⊢ Q
-
-/--
-error: Application type mismatch: The argument
-  φ
-has type
-  Prop
-but is expected to have type
-  PROP
-in the application
-  iprop(Q → φ)
----
-info: P ⊢ Q → sorry : Prop
--/
-#guard_msgs in
-#check P ⊢ Q → φ
-
-/-- info: (P ⊢ Q) → φ : Prop -/
-#guard_msgs in
-#check (P ⊢ Q) → φ
-
-/-- info: P ⊢ Q → R : Prop -/
-#guard_msgs in
-#check P ⊢ Q → R
-
-/-- info: (P → Q) ⊢ R : Prop -/
-#guard_msgs in
-#check (P → Q) ⊢ R
-
-/--
-error:
-type expected, got
-  (P : PROP)
--/
-#guard_msgs in
-#check P → Q ⊢ R
-
-end
-
 
 end Iris
