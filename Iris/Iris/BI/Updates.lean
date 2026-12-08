@@ -293,12 +293,18 @@ macro_rules
       ``(iprop(|={%$tk $E1}▷=>^[$n] iprop($P -∗ $Q)))
   | `(iprop(|={%$tk $E1}▷=>^[$n] $P → $Q))        =>
       ``(iprop(|={%$tk $E1}▷=>^[$n] iprop($P → $Q)))
-
 delab_rule step_fupdN
   | `($_ $E₁ $E₂ $n $P) => do
-      let P ← unpackIprop P
-      if E₁ == E₂ then ``(iprop(|={$E₁}▷=>^[$n] $P))
-      else ``(iprop(|={$E₁}[$E₂]▷=>^[$n] $P))
+      match ← unpackIprop P with
+      | `($Q -∗ $R) =>
+        if E₁ == E₂ then ``(iprop(|={$E₁}▷=>^[$n] $Q -∗ $R))
+        else ``(iprop(|={$E₁}[$E₂]▷=>^[$n] $Q -∗ $R))
+      | `($Q → $R) =>
+        if E₁ == E₂ then ``(iprop(|={$E₁}▷=>^[$n] $Q → $R))
+        else ``(iprop(|={$E₁}[$E₂]▷=>^[$n] $Q → $R))
+      | P =>
+        if E₁ == E₂ then ``(iprop(|={$E₁}▷=>^[$n] $P))
+        else ``(iprop(|={$E₁}[$E₂]▷=>^[$n] $P))
 
 delab_rule BIBase.wand
   | `($_ iprop(|={$E₁}[$E₂]▷=>^[$n] $P) $Q) => do
@@ -310,6 +316,12 @@ delab_rule BIBase.imp
     `(iprop((|={$E₁}[$E₂]▷=>^[$n] $(← unpackIprop P)) → $(← unpackIprop Q)))
   | `($_ iprop(|={$E₁}▷=>^[$n] $P) $Q) => do
     `(iprop((|={$E₁}▷=>^[$n] $(← unpackIprop P)) → $(← unpackIprop Q)))
+
+delab_rule BIBase.wand
+  | `($_ $Q iprop(|={$E₁}[$E₂]▷=>^[$n] $P)) => do
+    `(iprop($(← unpackIprop Q) ={$E₁}[$E₂]▷=∗^[$n] $P))
+  | `($_ $Q iprop(|={$E₁}▷=>^[$n] $P)) => do
+    `(iprop($(← unpackIprop Q) ={$E₁}▷=∗^[$n] $P))
 
 @[rocq_alias BiBUpd]
 class BIUpdate (PROP : Type _) [BI PROP] extends BUpd PROP where
