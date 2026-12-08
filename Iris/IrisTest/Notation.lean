@@ -362,4 +362,50 @@ def f (g : A R → (R → PROP) → PROP) :
 
 end MWE
 
+section
+variable [BI PROP] (φ : Prop) (P Q R : PROP)
+
+/- This `→` is parsed as the regular implication. -/
+/-- info: φ → P ⊢ Q : Prop -/
+#guard_msgs in
+#check φ → P ⊢ Q
+
+/--
+error:
+type expected, got
+  (P : PROP)
+-/
+#guard_msgs in
+#check P → Q ⊢ R
+
+/- With parentheses, `→` is parsed as the implication in the separation logic. -/
+/-- info: (P → Q) ⊢ R : Prop -/
+#guard_msgs in
+#check (P → Q) ⊢ R
+
+/- This `→` is parsed as the implication in the separation logic. -/
+/--
+error: Application type mismatch: The argument
+  φ
+has type
+  Prop
+but is expected to have type
+  PROP
+in the application
+  iprop(Q → φ)
+-/
+#guard_msgs (error, drop info) in
+#check P ⊢ Q → φ
+
+/-- info: (P ⊢ Q) → φ : Prop -/
+#guard_msgs in
+#check (P ⊢ Q) → φ
+
+/- This `→` is parsed as the implication in the separation logic. -/
+/-- info: P ⊢ Q → R : Prop -/
+#guard_msgs in
+#check P ⊢ Q → R
+
+end
+
 end IrisTest
