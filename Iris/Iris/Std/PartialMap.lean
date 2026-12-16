@@ -1,7 +1,7 @@
 /-
 Copyright (c) The Iris-Lean Contributors
 Released under Apache 2.0 license as described in the file LICENSE.
-Authors: Zongyuan Liu, Markus de Medeiros
+Authors: Zongyuan Liu, Markus de Medeiros, Alexander Loitzl
 -/
 module
 
@@ -17,9 +17,6 @@ The type `M` represents a partial map from keys of type `K` to values of type `V
 
 ## Implementation Note
 
-This class does not re-use the GetElem? class from the standard library, because
-of the validity predicate `valid`.
-
 Additionally, this class is only defined for containers which can hold elements of
 any given type (ie. containers of the type `Type _ → Type _`). The reason for this
 is that the resource algebra construction only applies to these types anyways.
@@ -34,15 +31,29 @@ represented.
 
 namespace Iris.Std
 
+-- TODO: What about Iris.Std.Disjoint
+-- TODO: I put in instDecMem since it is required by LawfulGetElem, which ties together membership
+-- NOTE: Treemaps don't have HasSubset instance
+-- and lookup
 /-- Base typeclass for partial maps: maps from keys `K` to optional values `V`. -/
 class PartialMap (M : Type _ → Type _) (K : outParam (Type _)) where
-  get? : M V → K → Option V
-  insert : M V → K → V → M V
-  delete : M V → K → M V
-  empty : M V
-  bindAlter : (K → V → Option V') → M V → M V'
-  merge (op : K → V → V → V) : M V → M V → M V
-export PartialMap (get? insert delete empty bindAlter merge)
+  [instMem : Membership K (M V)]
+  [instGetElem? : GetElem? (M V) K V (fun m k => k ∈ m)]
+  [instEmpty : EmptyCollection (M V)]
+  [instInsert : Insert (K × V) (M V)]
+  [instErase : Erase (M V) K]
+  [instUnion : Union (M V)]
+  [instInter : Inter (M V)]
+  [instSDiff : SDiff (M V)]
+  [instSingleton : Singleton (K × V) (M V)]
+  [instHasSubset : HasSubset (M V)]
+  [instBindAlter : BindAlter M K]
+  [instDecMem : ∀ (m : M V) (k : K), Decidable (k ∈ m)]
+
+attribute [instance_reducible, instance] PartialMap.instMem PartialMap.instGetElem?
+  PartialMap.instEmpty PartialMap.instInsert PartialMap.instUnion PartialMap.instInter
+  PartialMap.instSDiff PartialMap.instSingleton PartialMap.instHasSubset
+  PartialMap.instErase PartialMap.instBindAlter PartialMap.instDecMem
 
 /-- A FiniteMap is a PartialMap with a toList operation. Like in Stdpp, the order in
 which the elements are passed into the list is unspecified. -/
@@ -54,66 +65,47 @@ export FiniteMap (toList)
 K. -/
 class RepFunMap (T : Type _ → Type _) (K : outParam (Type _)) [PartialMap T K] where
   of_fun : (K → Option V) → T V
-  get_of_fun (f : K → Option V) (k : K) : get? (of_fun f) k = f k
+  get_of_fun (f : K → Option V) (k : K) : (of_fun f)[k]? = f k
 export RepFunMap (of_fun get_of_fun)
 
 /-- An AllocHeap is a heap which can allocate elements under some condition. -/
 class Heap (M : Type _ → Type _) (K : outParam (Type _)) extends PartialMap M K where
   notFull : M V → Prop
   fresh {m : M V} : notFull m → K
-  get?_fresh {m : M V} {H : notFull m} : get? m (fresh H) = none
+  get?_fresh {m : M V} {H : notFull m} : m[(fresh H)]? = none
 export Heap (notFull fresh get?_fresh)
 
 /-- An UnboundedHeap is a heap which can allocate an unbounded number of elements starting at empty. -/
 class UnboundedHeap (M : Type _ → Type _) (K : outParam (Type _)) extends Heap M K where
   notFull_empty : notFull (empty : M V)
-  notFull_insert_fresh {m : M V} {H : notFull m} : notFull (insert m (fresh H) v)
+  notFull_insert_fresh {m : M V} {H : notFull m} : notFull (insert (fresh H, v) m)
 export UnboundedHeap (notFull_empty notFull_insert_fresh)
 
 namespace PartialMap
 
 variable {K V M} [PartialMap M K]
 
-/-- The empty partial map can be written as `∅`. -/
-instance : EmptyCollection (M V) := ⟨PartialMap.empty⟩
-
-/-- Singleton map containing exactly one key-value pair. -/
-def singleton (k : K) (v : V) : M V := insert ∅ k v
-
+-- TODO: This should be upper case
+-- NOTE: This definition could be changed to e.g. intersection?
 /-- Two maps have disjoint domains. -/
-def disjoint (m₁ m₂ : M V) : Prop := ∀ k, ¬((get? m₁ k).isSome ∧ (get? m₂ k).isSome)
-
-/-- Submap relation: `m₁` is a submap of `m₂` if every key-value pair in `m₁` is also in `m₂`. -/
-def submap (m₁ m₂ : M V) : Prop := ∀ k v, get? m₁ k = some v → get? m₂ k = some v
+def disjoint (m₁ m₂ : M V) : Prop := ∀ k : K, ¬((m₁[k]?).isSome ∧ (m₂[k]?).isSome)
 
 /-- Construct a map from a list of key-value pairs. Later entries override earlier ones. -/
 def ofList (l : List (K × V)) : M V :=
-  l.foldr (fun (k, v) acc => insert acc k v) ∅
+  l.foldr (fun (k, v) acc => insert (k, v) acc) ∅
 
-/-- Partial maps support the subset relation `⊆` via the submap relation. -/
-instance : HasSubset (M V) := ⟨submap⟩
+-- NOTE: There is a GetElem! typeclass, the typeclass `LawfulGetElem` relates the two operations
+-- /-- Total lookup: the value stored at `k`, or `d` when `k` is absent. -/
+-- def getD (m : M V) (k : K) (d : V) : V := (get? m k).getD d
 
-/-- Membership: a key is in the map if it has a value. -/
-def mem (m : M V) (k : K) : Prop := (get? m k).isSome
-
-/-- Keys can be tested for membership in partial maps using `∈`. -/
-instance : Membership K (M V) := ⟨fun m k => (get? m k).isSome⟩
-
-/-- Total lookup: the value stored at `k`, or `d` when `k` is absent. -/
-def getD (m : M V) (k : K) (d : V) : V := (get? m k).getD d
-
+-- TODO: This should be upper case
 /-- Universal quantification over map entries. -/
 def all (P : K → V → Prop) (m : M V) : Prop :=
-  ∀ k v, get? m k = some v → P k v
+  ∀ k v, m[k]? = some v → P k v
 
-/-- The domain of a heap is the set of keys that map to .some values. -/
-def dom (m : M V) : K → Prop := fun k => (get? m k).isSome
-
--- Should this be part of the typeclass, or should we use this derived one?
-@[simp] def union : M V → M V → M V := merge (fun _ v _ => v)
-
-/-- Partial maps support the union operation `∪`, with left-biased merge. -/
-instance : Union (M V) := ⟨union⟩
+-- NOTE: I am not sure if this is needed since we have membership anyways
+-- /-- The domain of a map is the set of keys that are elements of the map. -/
+-- def dom (m : M V) : K → Prop := fun k => k ∈ m
 
 /-- Map a function over all values in the map. -/
 def map (f : V → V') : M V → M V' :=
@@ -127,37 +119,30 @@ def filterMap (f : V → Option V) : M V → M V :=
 def filter (φ : K → V → Bool) : M V → M V :=
   bindAlter (fun k v => if φ k v then some v else none)
 
-/-- Intersection with a combining function: a key present in both maps is combined with `f`,
-every other key is dropped. -/
+/-- Intersection with a combining function: a key present in both maps is combined with `f`, every
+other key is dropped. -/
 def intersectionWith (f : K → V → V → Option V) (m₁ m₂ : M V) : M V :=
-  bindAlter (fun k v => (get? m₂ k).bind (f k v)) m₁
+  bindAlter (fun k v => (m₂[k]?).bind (f k v)) m₁
 
 /-- Intersection: keep the entries of `m₁` whose keys also occur in `m₂`. -/
 def intersection (m₁ m₂ : M V) : M V := intersectionWith (fun _ v _ => some v) m₁ m₂
 
-/-- Difference with a combining function: a key present in both maps is combined with `f`,
-a key present only in `m₁` is kept. -/
-def differenceWith (f : K → V → V → Option V) (m₁ m₂ : M V) : M V :=
-  bindAlter (fun k v => (get? m₂ k).elim (some v) (f k v)) m₁
-
-/-- Difference: remove all keys in `m₂` from `m₁`. -/
-def difference (m₁ m₂ : M V) : M V := differenceWith (fun _ _ _ => none) m₁ m₂
+-- TODO: Keep this or no?
+-- /-- Difference with a combining function: a key present in both maps is combined with `f`,
+-- a key present only in `m₁` is kept. -/
+-- def differenceWith (f : K → V → V → Option V) (m₁ m₂ : M V) : M V :=
+--   bindAlter (fun k v => (get? m₂ k).elim (some v) (f k v)) m₁
 
 def zipWith (f : V → V' → V'') (m₁ : M V) (m₂ : M V') : M V'' :=
-  bindAlter (fun k v => (get? m₂ k).bind fun v' => some <| f v v') m₁
+  bindAlter (fun k v => (m₂[k]?).bind fun v' => some <| f v v') m₁
 
 set_option linter.checkUnivs false in
 def zip (m₁ : M V) (m₂ : M V') : M (V × V') :=
   zipWith (fun x y => (x, y)) m₁ m₂
 
-/-- Partial maps support the intersection operation `∩` via intersection. -/
-instance : Inter (M V) := ⟨intersection⟩
-
-/-- Partial maps support the set difference operation `\` via difference. -/
-instance : SDiff (M V) := ⟨difference⟩
-
+-- TODO: This should be upper case
 /-- Two PartialMaps are pointwise equivalent. -/
-@[simp] def equiv (m1 m2 : M V) : Prop := ∀ k, get? m1 k = get? m2 k
+@[simp] def equiv (m1 m2 : M V) : Prop := ∀ k : K, m1[k]? = m2[k]?
 
 @[simp, refl]
 theorem equiv.refl : ∀ a : M V, equiv a a := by simp only [equiv, implies_true]
@@ -170,7 +155,7 @@ theorem equiv.trans : ∀ {a b c : M V}, equiv a b → equiv b c → equiv a c :
 /-- Pointwise equivalence is transitive. -/
 instance instEquivTrans : Trans equiv (@equiv K V M _) equiv := ⟨equiv.trans⟩
 
-@[simp] theorem equiv.symm :  ∀  (a b : M V), equiv a b → equiv b a :=
+@[simp] theorem equiv.symm : ∀ (a b : M V), equiv a b → equiv b a :=
   fun _ _ h k => (h k).symm
 
 instance instEquivSymm : Std.Symm (@equiv K V M _) := ⟨equiv.symm⟩
@@ -182,17 +167,25 @@ scoped macro_rules
 /-- Iris notation for singleton map: `{[k := v]}` -/
 scoped syntax "{[" term " := " term "]}" : term
 scoped macro_rules
-  | `({[$k := $v]}) => `(PartialMap.singleton $k $v)
+  | `({[$k := $v]}) => `(singleton ($k, $v))
+
+-- NOTE: This would probably now print all singleton pairs like this (Only in PartialMap scope)
+/-- Pretty-print `singleton (k, v)` as `{[k := v]}`. -/
+@[scoped app_unexpander singleton]
+meta def unexpandSingletonMap : Lean.PrettyPrinter.Unexpander
+  | `($_ ($k, $v)) => `({[$k := $v]})
+  | _ => throw ()
 
 /-- Iris notation for map disjointness: `m₁ ##ₘ m₂` -/
 scoped infix:50 " ##ₘ " => PartialMap.disjoint
 
-/-- Submap is reflexive. -/
-@[refl] theorem subset_refl (m : M V) : m ⊆ m := fun _ _ h => h
+-- TODO: How to enforce these?
+-- /-- Submap is reflexive. -/
+-- @[refl] theorem subset_refl (m : M V) : m ⊆ m := fun _ _ h => h
 
-/-- Submap is transitive. -/
-theorem subset_trans {m₁ m₂ m₃ : M V} (h₁ : m₁ ⊆ m₂) (h₂ : m₂ ⊆ m₃) : m₁ ⊆ m₃ :=
-  fun k v hm₁ => h₂ k v (h₁ k v hm₁)
+-- /-- Submap is transitive. -/
+-- theorem subset_trans {m₁ m₂ m₃ : M V} (h₁ : m₁ ⊆ m₂) (h₂ : m₂ ⊆ m₃) : m₁ ⊆ m₃ :=
+--   fun k v hm₁ => h₂ k v (h₁ k v hm₁)
 
 /-- Disjointness is symmetric. -/
 theorem disjoint_comm {m₁ m₂ : M V} (h : disjoint m₁ m₂) : disjoint m₂ m₁ :=
@@ -204,18 +197,8 @@ theorem all_mono (P Q : K → V → Prop) {m : M V}
   fun k v hget => himpl k v (hp k v hget)
 
 theorem disjoint_iff (m₁ m₂ : M V) :
-    m₁ ##ₘ m₂ ↔ ∀ k, get? m₁ k = none ∨ get? m₂ k = none := by
-  constructor
-  · intro hdisj k
-    by_cases h1 : (get? m₁ k).isSome
-    · by_cases h2 : (get? m₂ k).isSome
-      · exact absurd ⟨h1, h2⟩ (hdisj k)
-      · simp only [Option.not_isSome_iff_eq_none] at h2; right; assumption
-    · simp only [Option.not_isSome_iff_eq_none] at h1; left; assumption
-  · intro h k ⟨hs1, hs2⟩
-    cases h k with
-    | inl h1 => simp [h1] at hs1
-    | inr h2 => simp [h2] at hs2
+    m₁ ##ₘ m₂ ↔ ∀ k : K, m₁[k]? = none ∨ m₂[k]? = none := by
+  simp only [disjoint, ← Option.not_isSome_iff_eq_none, Decidable.not_and_iff_not_or_not]
 
 end PartialMap
 
@@ -226,28 +209,39 @@ def NoDupKeys (L : List (K × A)) : Prop := L.map (·.1) |>.Nodup
 (`equiv_iff_eq`): pointwise-equivalent maps are equal. -/
 class LawfulPartialMap (M : Type _ → Type _) (K : outParam (Type _))
     extends PartialMap M K where
-  get?_empty k : get? (∅ : M V) k = none
-  get?_insert_eq {m : M V} {k k' v} : k = k' → get? (insert m k v) k' = some v
-  get?_insert_ne {m : M V} {k k' v} : k ≠ k' → get? (insert m k v) k' = get? m k'
-  get?_delete_eq {m : M V} {k k'} : k = k' → get? (delete m k) k' = none
-  get?_delete_ne {m : M V} {k k'} : k ≠ k' → get? (delete m k) k' = get? m k'
-  get?_bindAlter {m : M V} {f : K → V → Option V'} :
-      get? (bindAlter f m) k = (get? m k).bind (f k)
-  get?_merge :
-      get? (merge op m₁ m₂) k = Option.merge (op k) (get? m₁ k) (get? m₂ k)
+  [instLawfulGetElem : LawfulGetElem (M V) K V _]
+  [instLawfulSingleton : LawfulSingleton (K × V) (M V)]
+  getElem?_empty (k : K) : (∅ : M V)[k]? = none
+  getElem?_insert_eq {m : M V} {k k' v} : k = k' → (insert (k, v) m)[k']? = some v
+  getElem?_insert_ne {m : M V} {k k' v} : k ≠ k' → (insert (k, v) m)[k']? = m[k']?
+  getElem?_erase_eq {m : M V} {k k'} : k = k' → (erase m k)[k']? = none
+  getElem?_erase_ne {m : M V} {k k'} : k ≠ k' → (erase m k)[k']? = m[k']?
+  getElem?_union {m₁ m₂ : M V} {k : K} : (m₁ ∪ m₂)[k]? = (m₂[k]?).or m₁[k]?
+  getElem?_inter {m₁ m₂ : M V} {k : K} : (m₁ ∩ m₂)[k]? = if k ∈ m₂ then m₁[k]? else none
+  getElem?_diff {m₁ m₂ : M V} {k : K} : (m₁ \ m₂)[k]? = if k ∈ m₂ then none else m₁[k]?
+  getElem?_subset {m₁ m₂ : M V} {k : K} (hsub : m₁ ⊆ m₂) (hget : m₁[k]? = some v) :
+      m₂[k]? = some v
+  getElem?_bindAlter {m : M V} {f : K → V → Option V'} :
+      (bindAlter f m)[k]? = (m[k]?).bind (f k)
   /-- Pointwise-equivalent maps are equal (extensionality). -/
   equiv_iff_eq {m₁ m₂ : M V} : PartialMap.equiv m₁ m₂ ↔ m₁ = m₂
-attribute [grind =] LawfulPartialMap.get?_empty
 
-export LawfulPartialMap (get?_empty get?_insert_eq get?_insert_ne get?_delete_eq
-  get?_delete_ne get?_bindAlter get?_merge equiv_iff_eq)
+attribute [instance] LawfulPartialMap.instLawfulGetElem
+  LawfulPartialMap.instLawfulSingleton
+
+-- TODO: I cannot have a grind instance like this anymore
+-- attribute [grind =] LawfulPartialMap.getElem?_empty
+
+export LawfulPartialMap (getElem?_empty getElem?_insert_eq getElem?_insert_ne getElem?_erase_eq
+  getElem?_erase_ne getElem?_union getElem?_inter getElem?_diff getElem?_subset
+  getElem?_bindAlter equiv_iff_eq)
 
 class LawfulFiniteMap (M : Type _ → Type _) (K : outParam (Type _))
     extends LawfulPartialMap M K, FiniteMap M K where
   toList_empty : toList (∅ : M V) = []
   toList_noDupKeys : NoDupKeys (toList (m : M V))
-  toList_get : (k, v) ∈ toList m ↔ get? m k = some v
-export LawfulFiniteMap (toList_empty toList_noDupKeys toList_get)
+  toList_getElem? : (k, v) ∈ toList m ↔ m[k]? = some v
+export LawfulFiniteMap (toList_empty toList_noDupKeys toList_getElem?)
 
 namespace FiniteMap
 
@@ -295,7 +289,7 @@ variable {K V : Type _} {M : Type _ → Type _} [LawfulPartialMap M K]
 theorem get?_insert [DecidableEq K] {m : M V} {k k' : K} {v : V} :
     get? (insert m k v) k' = if k = k' then some v else get? m k' := by
   split <;> rename_i h
-  · exact get?_insert_eq h
+  · exact get?_insert
   · exact get?_insert_ne h
 
 theorem dom_insert_iff [DecidableEq K] {m : M V} {k k' : K} {v : V} :
@@ -304,17 +298,17 @@ theorem dom_insert_iff [DecidableEq K] {m : M V} {k k' : K} {v : V} :
   by_cases h : k = k' <;> simp [h]
 
 @[grind =]
-theorem get?_delete [DecidableEq K] {m : M V} {k k' : K} :
-    get? (delete m k) k' = if k = k' then none else get? m k' := by
+theorem get?_erase [DecidableEq K] {m : M V} {k k' : K} :
+    get? (erase m k) k' = if k = k' then none else get? m k' := by
   split <;> rename_i h
-  · exact get?_delete_eq h
-  · exact get?_delete_ne h
+  · exact get?_erase_eq h
+  · exact get?_erase_ne h
 
-theorem get?_insert_delete_same {m : M V} {k k' : K} {v : V} :
-    get? (insert (delete m k) k v) k' = get? (insert m k v) k' := by
+theorem get?_insert_erase_same {m : M V} {k k' : K} {v : V} :
+    get? (insert (erase m k) k v) k' = get? (insert m k v) k' := by
   by_cases h : k = k'
   · simp [h, get?_insert_eq]
-  · simp [get?_insert_ne h, get?_delete_ne h]
+  · simp [get?_insert_ne h, get?_erase_ne h]
 
 theorem get?_singleton_eq {k k' : K} {v : V} (h : k = k') : get? ({[k := v]} : M V) k' = some v := by
   simp [PartialMap.singleton, get?_insert_eq h]
@@ -353,51 +347,51 @@ theorem get?_insert_none_iff [DecidableEq K] {m : M V} {i j : K} {x : V} :
     get? (insert m i x) j = none ↔ get? m j = none ∧ i ≠ j := by
   rw [get?_insert]; split <;> simp_all
 
-theorem get?_delete_some_iff [DecidableEq K] {m : M V} {i j : K} {y : V} :
-    get? (delete m i) j = some y ↔ i ≠ j ∧ get? m j = some y := by
-  rw [get?_delete]; split <;> simp_all
+theorem get?_erase_some_iff [DecidableEq K] {m : M V} {i j : K} {y : V} :
+    get? (erase m i) j = some y ↔ i ≠ j ∧ get? m j = some y := by
+  rw [get?_erase]; split <;> simp_all
 
-theorem get?_delete_none_iff [DecidableEq K] {m : M V} {i j : K} :
-    get? (delete m i) j = none ↔ i = j ∨ get? m j = none := by
-  rw [get?_delete]; split <;> simp_all
+theorem get?_erase_none_iff [DecidableEq K] {m : M V} {i j : K} :
+    get? (erase m i) j = none ↔ i = j ∨ get? m j = none := by
+  rw [get?_erase]; split <;> simp_all
 
-theorem insert_delete_cancel {m : M V} {i : K} {v : V} (h : get? m i = some v) :
-    insert (delete m i) i v = m := by
+theorem insert_erase_cancel {m : M V} {i : K} {v : V} (h : get? m i = some v) :
+    insert (erase m i) i v = m := by
   apply equiv_iff_eq.mp
   intros j
   by_cases hij : i = j
   · rw [get?_insert_eq hij, ← h, hij]
-  · rw [get?_insert_ne hij, get?_delete_ne hij]
+  · rw [get?_insert_ne hij, get?_erase_ne hij]
 
-theorem delete_insert_cancel {m : M V} {i : K} {x : V} (h : get? m i = none) :
-    delete (insert m i x) i = m := by
+theorem erase_insert_cancel {m : M V} {i : K} {x : V} (h : get? m i = none) :
+    erase (insert m i x) i = m := by
   apply equiv_iff_eq.mp
   intro j
   by_cases hij : i = j
-  · rw [get?_delete_eq hij, ← h, hij]
-  · rw [get?_delete_ne hij, get?_insert_ne hij]
+  · rw [get?_erase_eq hij, ← h, hij]
+  · rw [get?_erase_ne hij, get?_insert_ne hij]
 
 theorem eq_empty_iff {m : M V} : (m = ∅) ↔ ∀ k, get? m k = none := by
   rw [← equiv_iff_eq]
   exact ⟨fun h k => (h k) ▸ get?_empty k, fun h k => (h k) ▸ (get?_empty k).symm⟩
 
-theorem delete_delete {m : M V} {i : K} :
-    delete (delete m i) i = delete m i := by
+theorem erase_erase {m : M V} {i : K} :
+    erase (erase m i) i = erase m i := by
   apply equiv_iff_eq.mp
   intro j
   by_cases h : i = j
-  · rw [get?_delete_eq h, get?_delete_eq h]
-  · rw [get?_delete_ne h]
+  · rw [get?_erase_eq h, get?_erase_eq h]
+  · rw [get?_erase_ne h]
 
-theorem delete_delete_comm {m : M V} {i j : K} :
-    delete (delete m i) j = delete (delete m j) i := by
+theorem erase_erase_comm {m : M V} {i j : K} :
+    erase (erase m i) j = erase (erase m j) i := by
   apply equiv_iff_eq.mp
   intro k
   by_cases hik : i = k <;> by_cases hjk : j = k
-  · rw [get?_delete_eq hik, get?_delete_eq hjk]
-  · rw [get?_delete_eq hik, get?_delete_ne hjk, get?_delete_eq hik]
-  · rw [get?_delete_ne hik, get?_delete_eq hjk, get?_delete_eq hjk]
-  · rw [get?_delete_ne hik, get?_delete_ne hjk, get?_delete_ne hik, get?_delete_ne hjk]
+  · rw [get?_erase_eq hik, get?_erase_eq hjk]
+  · rw [get?_erase_eq hik, get?_erase_ne hjk, get?_erase_eq hik]
+  · rw [get?_erase_ne hik, get?_erase_eq hjk, get?_erase_eq hjk]
+  · rw [get?_erase_ne hik, get?_erase_ne hjk, get?_erase_ne hik, get?_erase_ne hjk]
 
 theorem insert_insert_same {m : M V} {i : K} {x y : V} :
     insert (insert m i x) i y = insert m i y := by
@@ -407,21 +401,21 @@ theorem insert_insert_same {m : M V} {i : K} {x y : V} :
   · rw [get?_insert_eq h, get?_insert_eq h]
   · rw [get?_insert_ne h, get?_insert_ne h, get?_insert_ne h]
 
-theorem insert_delete {m : M V} {i : K} {x : V} :
-    insert (delete m i) i x = insert m i x := by
+theorem insert_erase {m : M V} {i : K} {x : V} :
+    insert (erase m i) i x = insert m i x := by
   apply equiv_iff_eq.mp
   intro j
   by_cases h : i = j
   · rw [get?_insert_eq h, get?_insert_eq h]
-  · rw [get?_insert_ne h, get?_delete_ne h, get?_insert_ne h]
+  · rw [get?_insert_ne h, get?_erase_ne h, get?_insert_ne h]
 
-theorem delete_insert {m : M V} {i : K} {x : V} :
-    delete (insert m i x) i = delete m i := by
+theorem erase_insert {m : M V} {i : K} {x : V} :
+    erase (insert m i x) i = erase m i := by
   apply equiv_iff_eq.mp
   intro j
   by_cases h : i = j
-  · rw [get?_delete_eq h, get?_delete_eq h]
-  · rw [get?_delete_ne h, get?_insert_ne h, get?_delete_ne h]
+  · rw [get?_erase_eq h, get?_erase_eq h]
+  · rw [get?_erase_ne h, get?_insert_ne h, get?_erase_ne h]
 
 theorem insert_insert_comm {m : M V} {i j : K} {x y : V} (h : i ≠ j) :
     insert (insert m i x) j y = insert (insert m j y) i x := by
@@ -433,29 +427,29 @@ theorem insert_insert_comm {m : M V} {i j : K} {x y : V} (h : i ≠ j) :
   · rw [get?_insert_eq hjk, get?_insert_ne hik, get?_insert_eq hjk]
   · rw [get?_insert_ne hjk, get?_insert_ne hik, get?_insert_ne hik, get?_insert_ne hjk]
 
-theorem delete_insert_of_ne {m : M V} {i j : K} {x : V} (h : i ≠ j) :
-    delete (insert m i x) j = insert (delete m j) i x := by
+theorem erase_insert_of_ne {m : M V} {i j : K} {x : V} (h : i ≠ j) :
+    erase (insert m i x) j = insert (erase m j) i x := by
   apply equiv_iff_eq.mp
   intro k
   by_cases hik : i = k <;> by_cases hjk : j = k
   · rw [hik, hjk] at h; exact False.elim (h rfl)
-  · rw [get?_insert_eq hik, get?_delete_ne hjk, get?_insert_eq hik]
-  · rw [get?_insert_ne hik, get?_delete_eq hjk, get?_delete_eq hjk]
-  · rw [get?_delete_ne hjk, get?_insert_ne hik, get?_insert_ne hik, get?_delete_ne hjk]
+  · rw [get?_insert_eq hik, get?_erase_ne hjk, get?_insert_eq hik]
+  · rw [get?_insert_ne hik, get?_erase_eq hjk, get?_erase_eq hjk]
+  · rw [get?_erase_ne hjk, get?_insert_ne hik, get?_insert_ne hik, get?_erase_ne hjk]
 
-theorem delete_empty {i : K} : delete (∅ : M V) i = ∅ := by
+theorem erase_empty {i : K} : erase (∅ : M V) i = ∅ := by
   apply equiv_iff_eq.mp
   intro j
   by_cases h : i = j
-  · rw [get?_delete_eq h, get?_empty]
-  · rw [get?_delete_ne h, get?_empty]
+  · rw [get?_erase_eq h, get?_empty]
+  · rw [get?_erase_ne h, get?_empty]
 
-theorem delete_of_get? {m : M V} {i : K} (h : get? m i = none) : delete m i = m := by
+theorem erase_of_get? {m : M V} {i : K} (h : get? m i = none) : erase m i = m := by
   apply equiv_iff_eq.mp
   intro j
   by_cases hij : i = j
-  · rw [get?_delete_eq hij, ← h, hij]
-  · rw [get?_delete_ne hij]
+  · rw [get?_erase_eq hij, ← h, hij]
+  · rw [get?_erase_ne hij]
 
 theorem insert_get? {m : M V} {i : K} {x : V} (h : get? m i = some x) :
     insert m i x = m := by
@@ -471,12 +465,12 @@ theorem insert_ne_empty {m : M V} {i : K} {x : V} : ¬(insert m i x = ∅) := by
   rw [get?_insert_eq rfl] at this
   cases this
 
-theorem delete_subset_self {m : M V} {i : K} : delete m i ⊆ m := by
+theorem erase_subset_self {m : M V} {i : K} : erase m i ⊆ m := by
   intro k v h
   by_cases hik : i = k
-  · rw [get?_delete_eq hik] at h
+  · rw [get?_erase_eq hik] at h
     cases h
-  · rw [get?_delete_ne hik] at h
+  · rw [get?_erase_ne hik] at h
     exact h
 
 theorem subset_insert {m : M V} {i : K} {x : V} (h : get? m i = none) :
@@ -489,12 +483,12 @@ theorem subset_insert {m : M V} {i : K} {x : V} (h : get? m i = none) :
   · rw [get?_insert_ne hik]
     exact hk
 
-theorem delete_subset_delete {m₁ m₂ : M V} {i : K} (h : m₁ ⊆ m₂) : delete m₁ i ⊆ delete m₂ i := by
+theorem erase_subset_erase {m₁ m₂ : M V} {i : K} (h : m₁ ⊆ m₂) : erase m₁ i ⊆ erase m₂ i := by
   intro k v hk
   by_cases hik : i = k
-  · rw [get?_delete_eq hik] at hk
+  · rw [get?_erase_eq hik] at hk
     cases hk
-  · rw [get?_delete_ne hik] at hk ⊢
+  · rw [get?_erase_ne hik] at hk ⊢
     exact h k v hk
 
 theorem insert_subset_insert {m₁ m₂ : M V} {i : K} {x : V} (h : m₁ ⊆ m₂) :
@@ -508,20 +502,20 @@ theorem insert_subset_insert {m₁ m₂ : M V} {i : K} {x : V} (h : m₁ ⊆ m�
 
 theorem singleton_ne_empty {i : K} {x : V} : ¬({[i := x]} = (∅ : M V)) := insert_ne_empty
 
-theorem delete_singleton_eq {i : K} {x : V} : delete ({[i := x]} : M V) i = ∅ := by
+theorem erase_singleton_eq {i : K} {x : V} : erase ({[i := x]} : M V) i = ∅ := by
   apply equiv_iff_eq.mp
   intro j
   by_cases h : i = j
-  · rw [get?_delete_eq h, get?_empty]
-  · rw [get?_delete_ne h, get?_singleton_ne h, get?_empty]
+  · rw [get?_erase_eq h, get?_empty]
+  · rw [get?_erase_ne h, get?_singleton_ne h, get?_empty]
 
-theorem delete_singleton_ne {i j : K} {x : V} (h : i ≠ j) :
-    delete ({[j := x]} : M V) i = {[j := x]} := by
+theorem erase_singleton_ne {i j : K} {x : V} (h : i ≠ j) :
+    erase ({[j := x]} : M V) i = {[j := x]} := by
   apply equiv_iff_eq.mp
   intro k
   by_cases hik : i = k
-  · rw [get?_delete_eq hik, get?_singleton_ne (hik ▸ h.symm)]
-  · rw [get?_delete_ne hik]
+  · rw [get?_erase_eq hik, get?_singleton_ne (hik ▸ h.symm)]
+  · rw [get?_erase_ne hik]
 
 theorem all_empty (P : K → V → Prop) : PartialMap.all P (∅ : M V) := by
   intro k v h
@@ -569,12 +563,12 @@ theorem all_singleton (P : K → V → Prop) {i : K} {x : V} :
       exact hget ▸ h ▸ hpix
     · simp [get?_singleton_ne h] at hget
 
-theorem all_delete (P : K → V → Prop) {m : M V} {i : K}
-    (h : PartialMap.all P m) : PartialMap.all P (delete m i) := by
+theorem all_erase (P : K → V → Prop) {m : M V} {i : K}
+    (h : PartialMap.all P m) : PartialMap.all P (erase m i) := by
   intro k v hget
   by_cases hik : i = k
-  · simp [get?_delete_eq hik] at hget
-  · rw [get?_delete_ne hik] at hget
+  · simp [get?_erase_eq hik] at hget
+  · rw [get?_erase_ne hik] at hget
     exact h k v hget
 
 theorem all_map {P : K → V' → Prop} {f : V → V'} {m : M V}
@@ -617,22 +611,22 @@ theorem disjoint_insert_right {m₁ m₂ : M V} {i : K} {x : V}
   · simp [get?_insert_ne hik] at hs2
     exact hdisj k ⟨hs1, hs2⟩
 
-theorem disjoint_delete_left {m₁ m₂ : M V} {i : K}
-    (hdisj : m₁ ##ₘ m₂) : delete m₁ i ##ₘ m₂ := by
+theorem disjoint_erase_left {m₁ m₂ : M V} {i : K}
+    (hdisj : m₁ ##ₘ m₂) : erase m₁ i ##ₘ m₂ := by
   intro k ⟨hs1, hs2⟩
   by_cases hik : i = k
   · subst hik
-    simp [get?_delete_eq] at hs1
-  · simp [get?_delete_ne hik] at hs1
+    simp [get?_erase_eq] at hs1
+  · simp [get?_erase_ne hik] at hs1
     exact hdisj k ⟨hs1, hs2⟩
 
-theorem disjoint_delete_right {m₁ m₂ : M V} {i : K}
-    (hdisj : m₁ ##ₘ m₂) : m₁ ##ₘ delete m₂ i := by
+theorem disjoint_erase_right {m₁ m₂ : M V} {i : K}
+    (hdisj : m₁ ##ₘ m₂) : m₁ ##ₘ erase m₂ i := by
   intro k ⟨hs1, hs2⟩
   by_cases hik : i = k
   · subst hik
-    simp [get?_delete_eq] at hs2
-  · simp [get?_delete_ne hik] at hs2
+    simp [get?_erase_eq] at hs2
+  · simp [get?_erase_ne hik] at hs2
     exact hdisj k ⟨hs1, hs2⟩
 
 theorem disjoint_singleton_left {m : M V} {i : K} {x : V}
@@ -656,9 +650,9 @@ theorem get?_insert_isSome [DecidableEq K] {m : M V} {i j : K} {x : V} :
   rw [get?_insert]
   split <;> simp_all
 
-theorem get?_delete_isSome [DecidableEq K] {m : M V} {i j : K} :
-    (get? (delete m i) j).isSome ↔ i ≠ j ∧ (get? m j).isSome := by
-  rw [get?_delete]
+theorem get?_erase_isSome [DecidableEq K] {m : M V} {i j : K} :
+    (get? (erase m i) j).isSome ↔ i ≠ j ∧ (get? m j).isSome := by
+  rw [get?_erase]
   split <;> simp_all
 
 theorem get?_intersectionWith {f : K → V → V → Option V} {m₁ m₂ : M V} {k : K} :
@@ -763,12 +757,12 @@ theorem map_insert {f : V → V'} {m : M V} {k : K} {v : V} :
   by_cases h : k = i <;>
     simp [h, get?_map, get?_insert_eq, get?_insert_ne]
 
-theorem map_delete {f : V → V'} {m : M V} {k : K} :
-    PartialMap.map f (delete m k) = delete (PartialMap.map f m) k := by
+theorem map_erase {f : V → V'} {m : M V} {k : K} :
+    PartialMap.map f (erase m k) = erase (PartialMap.map f m) k := by
   apply equiv_iff_eq.mp
   intro i
   by_cases h : k = i <;>
-    simp [h, get?_map, get?_delete_eq, get?_delete_ne]
+    simp [h, get?_map, get?_erase_eq, get?_erase_ne]
 
 theorem map_union {f : V → V'} {m₁ m₂ : M V} :
     PartialMap.map f (m₁ ∪ m₂) = (PartialMap.map f m₁ ∪ PartialMap.map f m₂) := by
@@ -848,14 +842,14 @@ theorem zipWith_insert {f : V → V' → V''} {m₁ : M V} {m₂ : M V'} {k : K}
     simp [get?_zipWith, get?_insert_eq rfl]
   · simp [get?_zipWith, get?_insert_ne h]
 
-theorem zipWith_delete {f : V → V' → V''} {m₁ : M V} {m₂ : M V'} {k : K} :
-    zipWith f (delete m₁ k) (delete m₂ k) = delete (zipWith f m₁ m₂) k := by
+theorem zipWith_erase {f : V → V' → V''} {m₁ : M V} {m₂ : M V'} {k : K} :
+    zipWith f (erase m₁ k) (erase m₂ k) = erase (zipWith f m₁ m₂) k := by
   apply equiv_iff_eq.mp
   intro k'
   by_cases h : k = k'
   · subst h
-    simp [get?_zipWith, get?_delete_eq rfl]
-  · simp [get?_zipWith, get?_delete_ne h]
+    simp [get?_zipWith, get?_erase_eq rfl]
+  · simp [get?_zipWith, get?_erase_ne h]
 
 theorem zipWith_comm {f : V → V → V'} {m₁ m₂ : M V} :
     (∀ v₁ v₂, f v₁ v₂ = f v₂ v₁) →
@@ -929,8 +923,8 @@ theorem zip_empty_right {m : M V} :
 --   sorry
 
 -- FIXME: universe issue
--- theorem zip_delete {m₁ : M V} {m₂ : M V'} {k : K} :
---     zip (delete m₁ k) (delete m₂ k) = delete (zip m₁ m₂) k := by
+-- theorem zip_erase {m₁ : M V} {m₂ : M V'} {k : K} :
+--     zip (erase m₁ k) (erase m₂ k) = erase (zip m₁ m₂) k := by
 --   sorry
 
 theorem isSome_zip {m₁ : M V} {m₂ : M V'} {k : K} :
@@ -1166,13 +1160,13 @@ theorem toList_insert {m : M V} {k : K} {v : V} (h : get? m k = none) :
         rw [get?_insert_ne He]
         refine toList_get.mp H
 
-theorem toList_delete {m : M V} {k : K} {v : V} (h : get? m k = some v) :
-    (toList m).Perm ((k, v) :: toList (delete m k)) := by
+theorem toList_erase {m : M V} {k : K} {v : V} (h : get? m k = some v) :
+    (toList m).Perm ((k, v) :: toList (erase m k)) := by
   refine (List.perm_ext_iff_of_nodup nodup_toList ?_).mpr fun ⟨k', v'⟩ => ⟨?_, ?_⟩
   · refine List.nodup_cons.mpr ⟨?_, nodup_toList⟩
     intro H
     have Hget := toList_get.mp H
-    rw [get?_delete_eq rfl] at Hget
+    rw [get?_erase_eq rfl] at Hget
     cases Hget
   · intro H
     by_cases He : k = k'
@@ -1181,7 +1175,7 @@ theorem toList_delete {m : M V} {k : K} {v : V} (h : get? m k = some v) :
       exact List.mem_cons_self
     · refine List.mem_cons_of_mem (k, v) ?_
       refine toList_get.mpr ?_
-      rw [get?_delete_ne He]
+      rw [get?_erase_ne He]
       refine toList_get.mp H
   · intro H
     cases H
@@ -1190,9 +1184,9 @@ theorem toList_delete {m : M V} {k : K} {v : V} (h : get? m k = some v) :
       refine toList_get.mpr ?_
       have H'' := toList_get.mp H'
       by_cases He : k = k'
-      · rw [get?_delete_eq He] at H''
+      · rw [get?_erase_eq He] at H''
         cases H''
-      · rw [get?_delete_ne He] at H''
+      · rw [get?_erase_ne He] at H''
         exact H''
 
 theorem all_iff_toList {P : K → V → Prop} {m : M V} :
@@ -1218,14 +1212,14 @@ theorem ofList_injective [DecidableEq K] {l₁ l₂ : List (K × V)}
     rw [He]
     exact get?_ofList_some H (List.nodup_iff_pairwise_ne.mpr hnodup2)
 
-theorem toList_insert_delete {m : M V} {k : K} {v : V} :
+theorem toList_insert_erase {m : M V} {k : K} {v : V} :
     (toList (insert m k v)).Perm
-      (toList (insert (delete m k) k v)) := by
+      (toList (insert (erase m k) k v)) := by
   apply toList_perm_of_get?_eq
   intro k'
   by_cases h : k = k'
   · simp [LawfulPartialMap.get?_insert_eq h]
-  · simp [LawfulPartialMap.get?_insert_ne h, LawfulPartialMap.get?_delete_ne h]
+  · simp [LawfulPartialMap.get?_insert_ne h, LawfulPartialMap.get?_erase_ne h]
 
 theorem toList_map {f : V → V'} {m : M V} :
     (toList (PartialMap.map f m)).Perm

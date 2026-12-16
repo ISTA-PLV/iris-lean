@@ -69,4 +69,15 @@ class Disjoint (α : Type u) where
 export Disjoint (disjoint)
 infix:50 " ## " => Disjoint.disjoint
 
+/-- Collections `C` that support removing the entry for a key `K`. -/
+class Erase (C : Type _) (K : outParam (Type _)) where
+  erase : C → K → C
+export Erase (erase)
+
+/-- Maps `M` from keys `K` that support updating every entry with access to its key,
+removing the entry when `f` returns `none`. The value type may change. -/
+class BindAlter (M : Type _ → Type _) (K : outParam (Type _)) where
+  bindAlter : (K → V → Option V') → M V → M V'
+export BindAlter (bindAlter)
+
 end Iris.Std
