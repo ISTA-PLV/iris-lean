@@ -31,12 +31,12 @@ represented.
 
 namespace Iris.Std
 
--- TODO: What about Iris.Std.Disjoint
--- TODO: I put in instDecMem since it is required by LawfulGetElem, which ties together membership
+-- TODO: The validity predicate `(fun m k => k ∈ m)` cannot be an out param of the typeclass, again
+-- since `V` is not fixed. We could add another typeclass?
 -- NOTE: Treemaps don't have HasSubset instance
--- and lookup
 /-- Base typeclass for partial maps: maps from keys `K` to optional values `V`. -/
 class PartialMap (M : Type _ → Type _) (K : outParam (Type _)) where
+  [instFunctor : Functor M]
   [instMem : Membership K (M V)]
   [instGetElem? : GetElem? (M V) K V (fun m k => k ∈ m)]
   [instEmpty : EmptyCollection (M V)]
@@ -48,12 +48,12 @@ class PartialMap (M : Type _ → Type _) (K : outParam (Type _)) where
   [instSingleton : Singleton (K × V) (M V)]
   [instHasSubset : HasSubset (M V)]
   [instBindAlter : BindAlter M K]
-  [instDecMem : ∀ (m : M V) (k : K), Decidable (k ∈ m)]
+  [instDisjoint : Disjoint (M V)]
 
-attribute [instance_reducible, instance] PartialMap.instMem PartialMap.instGetElem?
-  PartialMap.instEmpty PartialMap.instInsert PartialMap.instUnion PartialMap.instInter
-  PartialMap.instSDiff PartialMap.instSingleton PartialMap.instHasSubset
-  PartialMap.instErase PartialMap.instBindAlter PartialMap.instDecMem
+attribute [instance_reducible, instance] PartialMap.instFunctor PartialMap.instMem
+  PartialMap.instGetElem? PartialMap.instEmpty PartialMap.instInsert PartialMap.instUnion
+  PartialMap.instInter PartialMap.instSDiff PartialMap.instSingleton PartialMap.instHasSubset
+  PartialMap.instErase PartialMap.instBindAlter
 
 /-- A FiniteMap is a PartialMap with a toList operation. Like in Stdpp, the order in
 which the elements are passed into the list is unspecified. -/
@@ -85,10 +85,9 @@ namespace PartialMap
 
 variable {K V M} [PartialMap M K]
 
--- TODO: This should be upper case
 -- NOTE: This definition could be changed to e.g. intersection?
-/-- Two maps have disjoint domains. -/
-def disjoint (m₁ m₂ : M V) : Prop := ∀ k : K, ¬((m₁[k]?).isSome ∧ (m₂[k]?).isSome)
+-- /-- Two maps have disjoint domains. -/
+-- def disjoint (m₁ m₂ : M V) : Prop := ∀ k : K, ¬((m₁[k]?).isSome ∧ (m₂[k]?).isSome)
 
 /-- Construct a map from a list of key-value pairs. Later entries override earlier ones. -/
 def ofList (l : List (K × V)) : M V :=
@@ -98,7 +97,6 @@ def ofList (l : List (K × V)) : M V :=
 -- /-- Total lookup: the value stored at `k`, or `d` when `k` is absent. -/
 -- def getD (m : M V) (k : K) (d : V) : V := (get? m k).getD d
 
--- TODO: This should be upper case
 /-- Universal quantification over map entries. -/
 def all (P : K → V → Prop) (m : M V) : Prop :=
   ∀ k v, m[k]? = some v → P k v
@@ -107,9 +105,9 @@ def all (P : K → V → Prop) (m : M V) : Prop :=
 -- /-- The domain of a map is the set of keys that are elements of the map. -/
 -- def dom (m : M V) : K → Prop := fun k => k ∈ m
 
-/-- Map a function over all values in the map. -/
-def map (f : V → V') : M V → M V' :=
-  bindAlter (fun _ v => some (f v))
+-- /-- Map a function over all values in the map. -/
+-- def map (f : V → V') : M V → M V' :=
+--   bindAlter (fun _ v => some (f v))
 
 /-- Filter and map: apply a function that can optionally drop entries. -/
 def filterMap (f : V → Option V) : M V → M V :=
@@ -176,8 +174,8 @@ meta def unexpandSingletonMap : Lean.PrettyPrinter.Unexpander
   | `($_ ($k, $v)) => `({[$k := $v]})
   | _ => throw ()
 
-/-- Iris notation for map disjointness: `m₁ ##ₘ m₂` -/
-scoped infix:50 " ##ₘ " => PartialMap.disjoint
+-- /-- Iris notation for map disjointness: `m₁ ##ₘ m₂` -/
+-- scoped infix:50 " ##ₘ " => PartialMap.disjoint
 
 -- TODO: How to enforce these?
 -- /-- Submap is reflexive. -/
@@ -188,22 +186,24 @@ scoped infix:50 " ##ₘ " => PartialMap.disjoint
 --   fun k v hm₁ => h₂ k v (h₁ k v hm₁)
 
 /-- Disjointness is symmetric. -/
-theorem disjoint_comm {m₁ m₂ : M V} (h : disjoint m₁ m₂) : disjoint m₂ m₁ :=
-  fun k ⟨h₂, h₁⟩ => h k ⟨h₁, h₂⟩
+-- theorem disjoint_comm {m₁ m₂ : M V} (h : disjoint m₁ m₂) : disjoint m₂ m₁ :=
+--   fun k ⟨h₂, h₁⟩ => h k ⟨h₁, h₂⟩
 
 theorem all_mono (P Q : K → V → Prop) {m : M V}
     (hp : PartialMap.all P m) (himpl : ∀ k v, P k v → Q k v) :
     PartialMap.all Q m :=
   fun k v hget => himpl k v (hp k v hget)
 
-theorem disjoint_iff (m₁ m₂ : M V) :
-    m₁ ##ₘ m₂ ↔ ∀ k : K, m₁[k]? = none ∨ m₂[k]? = none := by
-  simp only [disjoint, ← Option.not_isSome_iff_eq_none, Decidable.not_and_iff_not_or_not]
+-- theorem disjoint_iff (m₁ m₂ : M V) :
+--     m₁ ##ₘ m₂ ↔ ∀ k : K, m₁[k]? = none ∨ m₂[k]? = none := by
+--   simp only [disjoint, ← Option.not_isSome_iff_eq_none, Decidable.not_and_iff_not_or_not]
 
 end PartialMap
 
 /-- An association list has no duplicate keys -/
 def NoDupKeys (L : List (K × A)) : Prop := L.map (·.1) |>.Nodup
+
+-- TODO: I think LawfulFunctor is derivable, so, should one or not
 
 /-- Laws that a partial map implementation must satisfy. Includes extensionality
 (`equiv_iff_eq`): pointwise-equivalent maps are equal. -/
@@ -211,6 +211,8 @@ class LawfulPartialMap (M : Type _ → Type _) (K : outParam (Type _))
     extends PartialMap M K where
   [instLawfulGetElem : LawfulGetElem (M V) K V _]
   [instLawfulSingleton : LawfulSingleton (K × V) (M V)]
+  [instDecMem : ∀ (m : M V) (k : K), Decidable (k ∈ m)]
+  [instLawfulFunctor : LawfulFunctor M]
   getElem?_empty (k : K) : (∅ : M V)[k]? = none
   getElem?_insert_eq {m : M V} {k k' v} : k = k' → (insert (k, v) m)[k']? = some v
   getElem?_insert_ne {m : M V} {k k' v} : k ≠ k' → (insert (k, v) m)[k']? = m[k']?
@@ -219,22 +221,28 @@ class LawfulPartialMap (M : Type _ → Type _) (K : outParam (Type _))
   getElem?_union {m₁ m₂ : M V} {k : K} : (m₁ ∪ m₂)[k]? = (m₂[k]?).or m₁[k]?
   getElem?_inter {m₁ m₂ : M V} {k : K} : (m₁ ∩ m₂)[k]? = if k ∈ m₂ then m₁[k]? else none
   getElem?_diff {m₁ m₂ : M V} {k : K} : (m₁ \ m₂)[k]? = if k ∈ m₂ then none else m₁[k]?
-  getElem?_subset {m₁ m₂ : M V} {k : K} (hsub : m₁ ⊆ m₂) (hget : m₁[k]? = some v) :
-      m₂[k]? = some v
+  subset_iff {m₁ m₂ : M V} : m₁ ⊆ m₂ ↔ ∀ (k : K) (v : V), m₁[k]? = some v → m₂[k]? = some v
+  disjoint_iff {m₁ m₂ : M V} : m₁ ## m₂ ↔ ∀ k : K, ¬(k ∈ m₁ ∧ k ∈ m₂)
   getElem?_bindAlter {m : M V} {f : K → V → Option V'} :
       (bindAlter f m)[k]? = (m[k]?).bind (f k)
+  getElem?_map {m : M V} {f : V → V'} {k : K} : (f <$> m)[k]? = (m[k]?).map f
   /-- Pointwise-equivalent maps are equal (extensionality). -/
   equiv_iff_eq {m₁ m₂ : M V} : PartialMap.equiv m₁ m₂ ↔ m₁ = m₂
 
-attribute [instance] LawfulPartialMap.instLawfulGetElem
-  LawfulPartialMap.instLawfulSingleton
+attribute [instance] LawfulPartialMap.instLawfulGetElem LawfulPartialMap.instLawfulSingleton
+  LawfulPartialMap.instLawfulFunctor
+attribute [instance_reducible, instance] LawfulPartialMap.instDecMem
 
 -- TODO: I cannot have a grind instance like this anymore
 -- attribute [grind =] LawfulPartialMap.getElem?_empty
 
 export LawfulPartialMap (getElem?_empty getElem?_insert_eq getElem?_insert_ne getElem?_erase_eq
-  getElem?_erase_ne getElem?_union getElem?_inter getElem?_diff getElem?_subset
-  getElem?_bindAlter equiv_iff_eq)
+  getElem?_erase_ne getElem?_union getElem?_inter getElem?_diff subset_iff disjoint_iff
+  getElem?_bindAlter getElem?_map equiv_iff_eq)
+
+theorem getElem?_subset [LawfulPartialMap M K] {m₁ m₂ : M V} {k : K} (hsub : m₁ ⊆ m₂)
+    (hget : m₁[k]? = some v) : m₂[k]? = some v :=
+  subset_iff.mp hsub k v hget
 
 class LawfulFiniteMap (M : Type _ → Type _) (K : outParam (Type _))
     extends LawfulPartialMap M K, FiniteMap M K where
